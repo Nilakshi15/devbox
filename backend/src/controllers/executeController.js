@@ -1,19 +1,44 @@
 const executeService = require("../services/executeService");
 
-exports.execute = async (req, res) => {
-
+const execute = async (req, res) => {
     try {
+        const { language, code } = req.body;
 
-        const result = await executeService.execute(req.body);
+        if (!language || !code) {
+            return res.status(400).json({
+                error: "language and code are required",
+            });
+        }
 
-        res.json(result);
+        if (language !== "javascript") {
+            return res.status(400).json({
+                error: "Currently only JavaScript is supported",
+            });
+        }
 
-    } catch (err) {
+        const result = await executeService.executeJavaScript(code);
 
-        res.status(500).json({
-            error: err.message
+        if (result.exitCode !== 0) {
+            return res.status(400).json({
+                error: result.stderr || "Execution failed",
+                output: result.stdout,
+                exitCode: result.exitCode,
+            });
+        }
+
+        return res.json({
+            output: result.stdout.trim(),
         });
 
-    }
+    } catch (error) {
+        console.error("Execution error:", error);
 
+        return res.status(500).json({
+            error: "Failed to execute code",
+        });
+    }
+};
+
+module.exports = {
+    execute,
 };
