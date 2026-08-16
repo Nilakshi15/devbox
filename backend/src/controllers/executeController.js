@@ -1,4 +1,4 @@
-const executionQueue = require("../queues/executionQueue");
+const { executionQueue } = require("../queues/executionQueue");
 
 
 const execute = async (req, res) => {

@@ -1,5 +1,7 @@
 const { Queue } = require("bullmq");
+
 const redisConnection = require("../config/redis");
+
 
 const executionQueue = new Queue("execution", {
     connection: redisConnection,
@@ -20,4 +22,21 @@ const executionQueue = new Queue("execution", {
     },
 });
 
-module.exports = executionQueue;
+
+const deadLetterQueue = new Queue("execution-dead-letter", {
+    connection: redisConnection,
+
+    defaultJobOptions: {
+        removeOnComplete: {
+            count: 100,
+        },
+
+        removeOnFail: false,
+    },
+});
+
+
+module.exports = {
+    executionQueue,
+    deadLetterQueue,
+};

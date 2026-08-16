@@ -8,7 +8,7 @@ const CPU_LIMIT = 1_000_000_000; // 1 CPU
 
 
 // =====================================================
-// LANGUAGE ROUTER
+// LANGUAGE CONFIGURATION
 // =====================================================
 
 const LANGUAGE_CONFIG = {
@@ -23,7 +23,6 @@ const LANGUAGE_CONFIG = {
         ],
     },
 
-
     python: {
         image: "python:3.12-alpine",
 
@@ -34,14 +33,12 @@ const LANGUAGE_CONFIG = {
         ],
     },
 
-
     cpp: {
         image: "gcc:14",
 
         prepareCommand: (code) => [
             "sh",
             "-c",
-
             `printf '%b' ${JSON.stringify(code)} > /workspace/main.cpp && \
 g++ /workspace/main.cpp -o /workspace/main && \
 /workspace/main`,
@@ -58,11 +55,6 @@ g++ /workspace/main.cpp -o /workspace/main && \
 async function executeCode(language, code) {
 
     const config = LANGUAGE_CONFIG[language];
-
-
-    // -------------------------------------------------
-    // Unsupported language
-    // -------------------------------------------------
 
     if (!config) {
 
@@ -86,7 +78,7 @@ async function executeCode(language, code) {
     try {
 
         // =================================================
-        // CREATE SANDBOX CONTAINER
+        // CREATE CONTAINER
         // =================================================
 
         container = await docker.createContainer({
@@ -100,46 +92,37 @@ async function executeCode(language, code) {
 
             Tty: false,
 
-
-            // -------------------------------------------------
-            // Environment
-            // -------------------------------------------------
-
             Env: [
                 "TMPDIR=/tmp",
             ],
-
-
-            // -------------------------------------------------
-            // Working directory
-            // -------------------------------------------------
 
             WorkingDir: "/workspace",
 
 
             // =================================================
-            // SECURITY CONFIGURATION
+            // SECURITY
             // =================================================
 
             HostConfig: {
 
-                // 256 MB RAM
+                // Maximum RAM
                 Memory: MEMORY_LIMIT,
 
+                // Prevent container from using swap
+                MemorySwap: MEMORY_LIMIT,
+
+                MemorySwappiness: 0,
 
                 // 1 CPU
                 NanoCpus: CPU_LIMIT,
 
-
                 // No internet
                 NetworkMode: "none",
-
 
                 // Read-only root filesystem
                 ReadonlyRootfs: true,
 
-
-                // Writable temporary directories
+                // Temporary writable directories
                 Tmpfs: {
 
                     "/tmp": "rw,exec,nosuid,size=64m",
@@ -148,23 +131,19 @@ async function executeCode(language, code) {
 
                 },
 
-
                 // Prevent privilege escalation
                 SecurityOpt: [
                     "no-new-privileges:true",
                 ],
 
-
-                // Manual cleanup
                 AutoRemove: false,
-
             },
 
         });
 
 
         // =================================================
-        // ATTACH OUTPUT STREAM
+        // ATTACH STREAM
         // =================================================
 
         const stream = await container.attach({
@@ -179,14 +158,14 @@ async function executeCode(language, code) {
 
 
         // =================================================
-        // START CONTAINER
+        // START
         // =================================================
 
         await container.start();
 
 
         // =================================================
-        // WAIT FOR RESULT
+        // EXECUTION PROMISE
         // =================================================
 
         const resultPromise = new Promise((resolve, reject) => {
@@ -252,7 +231,6 @@ async function executeCode(language, code) {
 
             timedOut = true;
 
-
             try {
 
                 await container.kill();
@@ -270,10 +248,34 @@ async function executeCode(language, code) {
 
 
         clearTimeout(timeoutHandle);
+        timeoutHandle = null;
 
 
         // =================================================
-        // TIMEOUT ERROR
+        // INSPECT CONTAINER
+        // =================================================
+
+        let containerInfo = null;
+
+        try {
+
+            containerInfo = await container.inspect();
+
+        } catch (error) {
+
+            // Container may already be removed/stopped
+
+        }
+
+
+        const oomKilled =
+            containerInfo &&
+            containerInfo.State &&
+            containerInfo.State.OOMKilled === true;
+
+
+        // =================================================
+        // TIMEOUT
         // =================================================
 
         if (timedOut) {
@@ -298,10 +300,13 @@ async function executeCode(language, code) {
 
 
         // =================================================
-        // MEMORY ERROR
+        // MEMORY LIMIT
         // =================================================
 
-        if (result.exitCode === 137) {
+        if (
+            oomKilled ||
+            result.exitCode === 137
+        ) {
 
             return {
 
@@ -309,7 +314,8 @@ async function executeCode(language, code) {
 
                 errorType: "memory_limit",
 
-                error: "Memory limit exceeded. Maximum allowed memory is 256 MB.",
+                error:
+                    "Memory limit exceeded. Maximum allowed memory is 256 MB.",
 
                 stdout: result.stdout,
 
@@ -434,7 +440,7 @@ async function executeCode(language, code) {
     } finally {
 
         // =================================================
-        // ALWAYS CLEAN UP CONTAINER
+        // CLEANUP
         // =================================================
 
         if (container) {

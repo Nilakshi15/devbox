@@ -1,100 +1,177 @@
 const request = require("supertest");
 const app = require("../src/app");
 
-describe("DevBox Secure Execution Tests", () => {
+
+// Poll the job until it completes
+async function waitForJob(jobId, timeout = 30000) {
+    const start = Date.now();
+
+    while (Date.now() - start < timeout) {
+
+        const response = await request(app)
+            .get(`/execute/${jobId}`);
+
+        if (response.statusCode !== 200) {
+            throw new Error(
+                `Failed to fetch job ${jobId}: ${JSON.stringify(response.body)}`
+            );
+        }
+
+        const body = response.body;
+
+        if (
+            body.status === "completed" ||
+            body.status === "failed"
+        ) {
+            return body;
+        }
+
+        // Wait 500ms before polling again
+        await new Promise(resolve => setTimeout(resolve, 500));
+    }
+
+    throw new Error(`Job ${jobId} did not complete within ${timeout}ms`);
+}
+
+
+async function submitCode(language, code) {
+
+    const response = await request(app)
+        .post("/execute")
+        .send({
+            language,
+            code,
+        });
+
+    expect(response.statusCode).toBe(202);
+    expect(response.body.success).toBe(true);
+    expect(response.body.jobId).toBeDefined();
+
+    return response.body.jobId;
+}
+
+
+describe("DevBox Async Secure Execution Tests", () => {
 
     test("JavaScript should execute successfully", async () => {
 
-        const response = await request(app)
-            .post("/execute")
-            .send({
-                language: "javascript",
-                code: "console.log(42)"
-            });
+        const jobId = await submitCode(
+            "javascript",
+            "console.log(42)"
+        );
 
-        expect(response.statusCode).toBe(200);
-        expect(response.body.success).toBe(true);
-        expect(response.body.output).toBe("42");
+        const result = await waitForJob(jobId);
 
-    }, 15000);
+        expect(result.status).toBe("completed");
+        expect(result.result.success).toBe(true);
+        expect(result.result.stdout.trim()).toBe("42");
+        expect(result.result.exitCode).toBe(0);
+
+    }, 30000);
 
 
     test("Python should execute successfully", async () => {
 
-        const response = await request(app)
-            .post("/execute")
-            .send({
-                language: "python",
-                code: "print(42)"
-            });
+        const jobId = await submitCode(
+            "python",
+            "print(42)"
+        );
 
-        expect(response.statusCode).toBe(200);
-        expect(response.body.success).toBe(true);
-        expect(response.body.output).toBe("42");
+        const result = await waitForJob(jobId);
 
-    }, 15000);
+        expect(result.status).toBe("completed");
+        expect(result.result.success).toBe(true);
+        expect(result.result.stdout.trim()).toBe("42");
+        expect(result.result.exitCode).toBe(0);
+
+    }, 30000);
 
 
     test("C++ should execute successfully", async () => {
 
-        const response = await request(app)
-            .post("/execute")
-            .send({
-                language: "cpp",
-                code: "#include <iostream>\\nusing namespace std;\\nint main(){ cout << 42; return 0; }"
-            });
+        const jobId = await submitCode(
+            "cpp",
+            `
+#include <iostream>
+using namespace std;
 
-        expect(response.statusCode).toBe(200);
-        expect(response.body.success).toBe(true);
-        expect(response.body.output).toBe("42");
+int main() {
+    cout << 42;
+    return 0;
+}
+`
+        );
 
-    }, 15000);
+        const result = await waitForJob(jobId);
+
+        expect(result.status).toBe("completed");
+        expect(result.result.success).toBe(true);
+        expect(result.result.stdout.trim()).toBe("42");
+        expect(result.result.exitCode).toBe(0);
+
+    }, 30000);
 
 
     test("Infinite loop should timeout", async () => {
 
-        const response = await request(app)
-            .post("/execute")
-            .send({
-                language: "javascript",
-                code: "while(true) {}"
-            });
+        const jobId = await submitCode(
+            "javascript",
+            "while(true) {}"
+        );
 
-        expect(response.body.success).toBe(false);
-        expect(response.body.error)
+        const result = await waitForJob(jobId, 30000);
+
+        expect(result.status).toBe("failed");
+        expect(result.result.success).toBe(false);
+
+        expect(result.result.error)
             .toBe("Execution timed out after 10 seconds.");
 
-    }, 20000);
+        expect(result.result.exitCode).toBe(137);
+
+    }, 60000);
 
 
-    test("Memory limit should be enforced", async () => {
+   test("Memory limit should be enforced", async () => {
 
-        const response = await request(app)
-            .post("/execute")
-            .send({
-                language: "python",
-                code: "x = bytearray(1024 * 1024 * 1024)"
-            });
+    const jobId = await submitCode(
+        "javascript",
+        `
+        const chunks = [];
 
-        expect(response.body.success).toBe(false);
-        expect(response.body.error)
-            .toContain("Memory limit exceeded");
+        while (true) {
+            const chunk = Buffer.alloc(10 * 1024 * 1024, 1);
+            chunks.push(chunk);
+        }
+`
+        );
 
-    }, 20000);
+        const result = await waitForJob(jobId, 30000);
+
+        expect(result.status).toBe("failed");
+        expect(result.result.success).toBe(false);
+
+        expect(result.result.error)
+        .toContain("Memory limit exceeded");
+
+    }, 30000);
 
 
     test("Runtime error should be captured", async () => {
 
-        const response = await request(app)
-            .post("/execute")
-            .send({
-                language: "javascript",
-                code: "throw new Error('Test runtime error')"
-            });
+        const jobId = await submitCode(
+            "javascript",
+            "throw new Error('Test runtime error')"
+        );
 
-        expect(response.body.success).toBe(false);
-        expect(response.body.stderr).toContain("Test runtime error");
+        const result = await waitForJob(jobId);
 
-    }, 15000);
+        expect(result.status).toBe("failed");
+        expect(result.result.success).toBe(false);
+
+        expect(result.result.stderr)
+            .toContain("Test runtime error");
+
+    }, 30000);
 
 });
