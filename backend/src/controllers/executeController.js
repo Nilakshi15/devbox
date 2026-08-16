@@ -1,16 +1,19 @@
-const executeService = require("../services/executeService");
+const executionQueue = require("../queues/executionQueue");
 
 
 const execute = async (req, res) => {
 
     try {
 
-        const { language, code } = req.body;
+        const {
+            language,
+            code,
+        } = req.body;
 
 
-        // ---------------------------------------------
+        // -----------------------------------------
         // Validate request
-        // ---------------------------------------------
+        // -----------------------------------------
 
         if (!language || !code) {
 
@@ -25,70 +28,49 @@ const execute = async (req, res) => {
         }
 
 
-        // ---------------------------------------------
-        // Execute through language router
-        // ---------------------------------------------
+        // -----------------------------------------
+        // Add execution job
+        // -----------------------------------------
 
-        const result = await executeService.executeCode(
-            language,
-            code
+        const job = await executionQueue.add(
+            "execute-code",
+            {
+                language,
+                code,
+            }
         );
 
 
-        // ---------------------------------------------
-        // Execution failed
-        // ---------------------------------------------
+        // -----------------------------------------
+        // Return immediately
+        // -----------------------------------------
 
-        if (!result.success) {
-
-            return res.status(400).json({
-
-                success: false,
-
-                errorType: result.errorType,
-
-                error: result.error,
-
-                output: result.stdout,
-
-                stderr: result.stderr,
-
-                exitCode: result.exitCode,
-
-            });
-
-        }
-
-
-        // ---------------------------------------------
-        // Success
-        // ---------------------------------------------
-
-        return res.status(200).json({
+        return res.status(202).json({
 
             success: true,
 
-            output: result.stdout.trim(),
+            jobId: job.id,
 
-            stderr: result.stderr.trim(),
+            status: "queued",
 
-            exitCode: result.exitCode,
+            message: "Code execution queued successfully",
 
         });
 
 
     } catch (error) {
 
-        console.error("Execution error:", error);
+        console.error(
+            "Queue error:",
+            error
+        );
 
 
         return res.status(500).json({
 
             success: false,
 
-            errorType: "server_error",
-
-            error: "Failed to execute code",
+            error: "Failed to queue execution",
 
         });
 

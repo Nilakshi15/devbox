@@ -12,10 +12,12 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "bullmq": "^6.1.2",
     "cors": "^2.8.6",
     "dockerode": "^5.0.1",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "ioredis": "^6.0.0",
     "pg": "^8.22.0",
     "uuid": "^14.0.1"
   },
